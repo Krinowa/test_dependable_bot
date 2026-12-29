@@ -1,0 +1,21 @@
+name: Test Telegram alert
+on:
+  workflow_dispatch:
+permissions:
+  vulnerability-alerts: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          ALERTS=$(gh api "repos/$REPO/dependabot/alerts?state=open" \
+            --jq '.[] | "[\(.security_advisory.severity)] \(.dependency.package.name): \(.security_advisory.summary)"')
+          TEXT=$(printf '🚨 %s\n\n%s' "$REPO" "${ALERTS:-No open alerts, but Telegram works!}")
+          curl -sS --fail-with-body "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$CHAT_ID" \
+            --data-urlencode "text=$TEXT"
