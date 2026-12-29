@@ -13,9 +13,22 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          ALERTS=$(gh api "repos/$REPO/dependabot/alerts?state=open" \
-            --jq '.[] | "[\(.security_advisory.severity)] \(.dependency.package.name): \(.security_advisory.summary)"')
-          TEXT=$(printf '🚨 %s\n\n%s' "$REPO" "${ALERTS:-No open alerts, but Telegram works!}")
+          TEXT=$(gh api "repos/$REPO/dependabot/alerts?state=open&per_page=100" --jq '
+            def rank: {"critical":0,"high":1,"medium":2,"low":3}[.security_advisory.severity] // 4;
+            def icon: {"critical":"🟣","high":"🔴","medium":"🟠","low":"🟡"}[.security_advisory.severity] // "⚪";
+            if length == 0 then "✅ <b>No open security alerts</b>\n📦 \(env.REPO)"
+            else
+              "🚨 <b>\(length) open security alert(s)</b>\n📦 \(env.REPO)\n\n" +
+              (sort_by(rank) | .[:15] | map(
+                "\(icon) <b>\(.security_advisory.severity | ascii_upcase)</b> · \(.dependency.package.name | @html)\n" +
+                "<a href=\"\(.html_url)\">\(.security_advisory.summary | gsub("`"; "") | @html)</a>\n" +
+                "🔧 Fix: \(.security_vulnerability.first_patched_version.identifier // "no fix yet" | @html)"
+              ) | join("\n\n")) +
+              "\n\n<a href=\"https://github.com/\(env.REPO)/security/dependabot\">View all alerts</a>"
+            end')
+
           curl -sS --fail-with-body "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
             --data-urlencode "chat_id=$CHAT_ID" \
-            --data-urlencode "text=$TEXT"
+            --data-urlencode "text=$TEXT" \
+            --data-urlencode "parse_mode=HTML" \
+            --data-urlencode 'link_preview_options={"is_disabled":true}'
